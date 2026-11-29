@@ -1,0 +1,6 @@
+output_name,backdrop,product,title,tagline
+dup,travertine_01.png,oat_cleanser.png,"Brighter, ""Pure"" Mornings",Daily oat cleanser
+dup,sage_studio.png,lumen_serum.png,Lumen Drops,15% Vitamin C Serum
+dup_2,terracotta_linen.png,flora_mist.png,SupercalifragilisticexpialidociousBotanicalHydration,Vertical cutout + unbreakable token
+missing_row,travertine_01.png,does_not_exist.png,Missing Asset Row,Should isolate without aborting
+empty_img_row,travertine_01.png,,Empty Image Cell,Should fail cleanly
