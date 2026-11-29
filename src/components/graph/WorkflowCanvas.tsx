@@ -1,14 +1,18 @@
 import '@xyflow/react/dist/style.css';
 import React from 'react';
 import {
+  BaseEdge,
+  EdgeLabelRenderer,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
+  getBezierPath,
   useReactFlow,
   type Connection,
   type Edge,
+  type EdgeProps,
 } from '@xyflow/react';
-import { GitFork, ImagePlus, Type, Workflow } from 'lucide-react';
+import { GitFork, ImagePlus, Type, Workflow, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePresetStore } from '@/store/preset-store';
 import { useGraphStore, COMPOSER_NODE_ID, OUTPUT_NODE_ID } from '@/store/graph-store';
@@ -23,6 +27,80 @@ const nodeTypes = {
   textInput: TextInputNode,
   composer: ComposerNode,
   outputNode: OutputNode,
+};
+
+const DeletableEdge: React.FC<EdgeProps> = ({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  style,
+  markerEnd,
+  selected,
+}) => {
+  const [hovered, setHovered] = React.useState(false);
+  const [edgePath, labelX, labelY] = getBezierPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+  });
+
+  const removeSelf = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    useGraphStore.getState().onEdgesChange([{ id, type: 'remove' }]);
+  };
+
+  return (
+    <g
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onDoubleClick={removeSelf}
+    >
+      <BaseEdge
+        path={edgePath}
+        markerEnd={markerEnd}
+        interactionWidth={24}
+        style={{
+          ...style,
+          strokeWidth: selected || hovered ? 3 : style?.strokeWidth ?? 2,
+        }}
+      />
+      {(hovered || selected) && (
+        <EdgeLabelRenderer>
+          <div
+            style={{
+              position: 'absolute',
+              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+              pointerEvents: 'all',
+            }}
+            className="nodrag nopan"
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+          >
+            <button
+              type="button"
+              aria-label="Disconnect edge"
+              title="Disconnect (or double-click edge)"
+              onClick={removeSelf}
+              className="w-5 h-5 rounded-full bg-white border border-[#E3E2DF] text-[#5E5F5C] hover:text-[#BA1A1A] hover:border-[#BA1A1A] shadow-sm flex items-center justify-center transition-colors"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </g>
+  );
+};
+
+const edgeTypes = {
+  default: DeletableEdge,
 };
 
 function formatRatio(w: number, h: number): string {
@@ -146,8 +224,12 @@ const WorkflowCanvasInner: React.FC = () => {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onEdgeDoubleClick={(_, edge) =>
+          onEdgesChange([{ id: edge.id, type: 'remove' }])
+        }
         onConnect={handleConnect}
         isValidConnection={checkValid}
         fitView
