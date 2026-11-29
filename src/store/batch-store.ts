@@ -137,7 +137,9 @@ function syncRowToGraphNodes(row: BatchReviewRow, slots: SlotDefinition[]) {
   };
 
   for (const slot of slots) {
-    syncKey(slot.id, row.values[slot.id] ?? '', slot.kind);
+    if (slot.id in row.values) {
+      syncKey(slot.id, row.values[slot.id] ?? '', slot.kind);
+    }
   }
 
   // Also sync any CSV-backed keys present on row.values (e.g. when active preset is a blank canvas with 0 slots)
