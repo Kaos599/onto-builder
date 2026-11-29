@@ -40,13 +40,13 @@ export const StudioShell: React.FC = () => {
     void hydrateWorkspace().then(async (hasRestoredBatch) => {
       if (cancelled) return;
       const currentPreset = usePresetStore.getState().preset;
-      const { reviewRows, loadSampleCsv, selectRow, selectedRowIndex } =
+      const { reviewRows, loadSampleCsv, renderAllReviewRows } =
         useBatchStore.getState();
 
       if (!hasRestoredBatch && reviewRows.length === 0) {
         await loadSampleCsv(currentPreset.slots, currentPreset);
-      } else {
-        selectRow(selectedRowIndex, currentPreset.slots);
+      } else if (reviewRows.some((r) => !r.previewDataUrl)) {
+        void renderAllReviewRows(currentPreset);
       }
 
       if (!cancelled) {
