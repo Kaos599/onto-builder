@@ -173,7 +173,7 @@ export const InspectorPanel: React.FC = () => {
                 properties.
               </div>
             ) : (
-              <div className="divide-y divide-[#E3E2DF]">
+              <div className="divide-y divide-[#E3E2DF] w-full min-w-0 overflow-hidden">
                 {plugin.slotKind !== null && (
                   <div className="p-4 flex flex-col gap-2.5">
                     <div className="flex items-center justify-between">
@@ -222,11 +222,18 @@ export const InspectorPanel: React.FC = () => {
                         </SelectItem>
                       </SelectContent>
                     </Select>
-                    <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF]">
+                    <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF] min-w-0">
                       <span className="font-mono text-[11px] text-[#5E5F5C] shrink-0">
                         Row {selectedRowIndex + 1}
                       </span>
-                      <span className="text-[12px] text-[#1B1C1A] truncate">
+                      <span
+                        title={
+                          selectedLayer.slotId
+                            ? activeRow?.values[selectedLayer.slotId] || '—'
+                            : 'Static layer'
+                        }
+                        className="text-[12px] text-[#1B1C1A] truncate min-w-0 flex-1 text-right"
+                      >
                         {selectedLayer.slotId
                           ? activeRow?.values[selectedLayer.slotId] || '—'
                           : 'Static layer'}
