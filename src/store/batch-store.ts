@@ -112,21 +112,37 @@ function getInitialSelectedRowIndex(): number {
 function syncRowToGraphNodes(row: BatchReviewRow, slots: SlotDefinition[]) {
   const { nodes, edges, updateInputNodeData } = useGraphStore.getState();
 
-  for (const slot of slots) {
-    const val = row.values[slot.id] ?? '';
+  const syncedIds = new Set<string>();
+  const syncKey = (key: string, val: string, kindHint?: 'image' | 'text') => {
     const connectedEdge = edges.find(
-      (e) => e.targetHandle === `slot:${slot.id}`
+      (e) => e.targetHandle === `slot:${key}`
     );
     const targetNode =
       (connectedEdge && nodes.find((n) => n.id === connectedEdge.source)) ||
-      nodes.find((n) => n.id === `in-${slot.id}`);
-    if (!targetNode) continue;
+      nodes.find((n) => n.id === `in-${key}`);
+    if (!targetNode || syncedIds.has(targetNode.id)) return;
+    syncedIds.add(targetNode.id);
 
-    if (slot.kind === 'image' && targetNode.type === 'imageInput') {
+    if (
+      (kindHint === 'image' || targetNode.type === 'imageInput') &&
+      targetNode.type === 'imageInput'
+    ) {
       updateInputNodeData(targetNode.id, { assetKey: val });
-    } else if (slot.kind === 'text' && targetNode.type === 'textInput') {
+    } else if (
+      (kindHint === 'text' || targetNode.type === 'textInput') &&
+      targetNode.type === 'textInput'
+    ) {
       updateInputNodeData(targetNode.id, { value: val });
     }
+  };
+
+  for (const slot of slots) {
+    syncKey(slot.id, row.values[slot.id] ?? '', slot.kind);
+  }
+
+  // Also sync any CSV-backed keys present on row.values (e.g. when active preset is a blank canvas with 0 slots)
+  for (const [key, val] of Object.entries(row.values)) {
+    syncKey(key, val ?? '');
   }
 }
 
@@ -154,9 +170,20 @@ function buildRowFromRecord(
   preset?: PresetDoc
 ): BatchReviewRow {
   const values: Record<string, string> = {};
+  const mappedCols = new Set<string>();
   for (const slot of slots) {
     const col = columnMap[slot.id];
+    if (col) mappedCols.add(col);
     values[slot.id] = col ? rawRow[col] ?? '' : '';
+  }
+  // Preserve unmapped CSV columns (e.g., when active preset has 0 slots) so row data & graph nodes still populate
+  for (const [col, val] of Object.entries(rawRow)) {
+    if (mappedCols.has(col)) continue;
+    const normKey = col.trim().toLowerCase();
+    if (!normKey || normKey === 'output_name' || normKey === 'row_id') continue;
+    if (!(normKey in values)) {
+      values[normKey] = val ?? '';
+    }
   }
 
   const registeredKeys = new Set(

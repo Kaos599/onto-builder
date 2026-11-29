@@ -251,15 +251,39 @@ export const BatchOutputReview: React.FC = () => {
     toast.success(`Loaded ${file.name} (${res.rowCount} rows)`);
   };
 
+  const csvHeaders = dataset?.headers ?? [];
+
+  const effectiveSlots = React.useMemo<SlotDefinition[]>(() => {
+    if (preset.slots.length > 0) return preset.slots;
+    const keys =
+      csvHeaders.length > 0
+        ? csvHeaders.filter(
+            (h) => !['output_name', 'row_id'].includes(h.trim().toLowerCase())
+          )
+        : Object.keys(reviewRows[0]?.values ?? {});
+    return keys.map((rawKey) => {
+      const id = rawKey.trim().toLowerCase();
+      const sampleVal = reviewRows[0]?.values[id] ?? '';
+      const looksLikeImage =
+        /^(backdrop|product|image|bg|photo|hero)/i.test(id) ||
+        /\.(png|jpe?g|webp|gif|svg)$/i.test(sampleVal);
+      return {
+        id,
+        label: rawKey.charAt(0).toUpperCase() + rawKey.slice(1),
+        kind: looksLikeImage ? 'image' : 'text',
+        required: false,
+      };
+    });
+  }, [preset.slots, csvHeaders, reviewRows]);
+
   const textSlots = React.useMemo(
-    () => preset.slots.filter((s) => s.kind === 'text'),
-    [preset.slots]
+    () => effectiveSlots.filter((s) => s.kind === 'text'),
+    [effectiveSlots]
   );
   const imageSlots = React.useMemo(
-    () => preset.slots.filter((s) => s.kind === 'image'),
-    [preset.slots]
+    () => effectiveSlots.filter((s) => s.kind === 'image'),
+    [effectiveSlots]
   );
-  const csvHeaders = dataset?.headers ?? [];
 
   return (
     <div className="h-screen flex flex-col bg-[#FAF9F5] overflow-hidden">
@@ -587,7 +611,7 @@ export const BatchOutputReview: React.FC = () => {
               <div className="grid grid-cols-3 gap-4 items-stretch">
                 {filteredEntries.map(({ row, idx }) => {
                   const isSelected = idx === selectedRowIndex;
-                  const primaryText = getRowPrimaryText(row, preset.slots);
+                  const primaryText = getRowPrimaryText(row, effectiveSlots);
                   const secondarySlot = textSlots[1];
                   const secondaryText = secondarySlot
                     ? row.values[secondarySlot.id] ?? ''
