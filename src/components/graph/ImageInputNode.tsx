@@ -102,19 +102,23 @@ export const ImageInputNode: React.FC<NodeProps<WorkflowNode>> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1 nodrag">
+        <div className="flex items-center gap-1 nodrag min-w-0">
           <Select value={imgData.assetKey} onValueChange={handleAssetChange}>
-            <SelectTrigger className="h-6 px-2 text-[11px] font-mono bg-[#F5F4F0] border-[#E3E2DF]">
+            <SelectTrigger
+              title={imgData.assetKey}
+              className="h-6 w-full min-w-0 flex-1 px-2 text-[11px] font-mono bg-[#F5F4F0] border-[#E3E2DF]"
+            >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-w-[320px]">
               {registered.map((item) => (
                 <SelectItem
                   key={item.key}
                   value={item.key}
+                  title={item.key}
                   className="text-xs font-mono"
                 >
-                  {item.key}
+                  <span className="block truncate max-w-[270px]">{item.key}</span>
                 </SelectItem>
               ))}
             </SelectContent>
