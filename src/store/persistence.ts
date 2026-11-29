@@ -11,6 +11,7 @@ const DB_VERSION = 1;
 const STORE_WORKSPACE = 'workspace';
 const STORE_ASSETS = 'assets';
 const WORKSPACE_KEY = 'current';
+const WORKSPACE_LS_KEY = 'onto-studio-workspace-v1';
 
 interface PersistedWorkspaceSnapshot {
   version: 1;
@@ -127,10 +128,33 @@ function buildSnapshot(): PersistedWorkspaceSnapshot {
   };
 }
 
+function saveWorkspaceSync(snap?: PersistedWorkspaceSnapshot): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const payload = snap ?? buildSnapshot();
+    localStorage.setItem(WORKSPACE_LS_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota/unavailable errors
+  }
+}
+
+function loadWorkspaceSync(): PersistedWorkspaceSnapshot | undefined {
+  try {
+    if (typeof localStorage === 'undefined') return undefined;
+    const raw = localStorage.getItem(WORKSPACE_LS_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as PersistedWorkspaceSnapshot;
+    return parsed?.version === 1 ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function persistWorkspaceNow(): Promise<void> {
+  const snap = buildSnapshot();
+  saveWorkspaceSync(snap);
   try {
     const db = await openDb();
-    const snap = buildSnapshot();
     const tx = db.transaction(STORE_WORKSPACE, 'readwrite');
     tx.objectStore(STORE_WORKSPACE).put(snap, WORKSPACE_KEY);
     await new Promise<void>((resolve, reject) => {
@@ -148,17 +172,30 @@ export async function hydrateWorkspace(): Promise<boolean> {
   await restoreUploadedAssets();
 
   try {
-    const db = await openDb();
-    const tx = db.transaction(STORE_WORKSPACE, 'readonly');
-    const req = tx.objectStore(STORE_WORKSPACE).get(WORKSPACE_KEY);
-    const snap = await new Promise<PersistedWorkspaceSnapshot | undefined>(
-      (resolve, reject) => {
-        req.onsuccess = () =>
-          resolve(req.result as PersistedWorkspaceSnapshot | undefined);
-        req.onerror = () => reject(req.error);
-      }
-    );
-    db.close();
+    let idbSnap: PersistedWorkspaceSnapshot | undefined;
+    try {
+      const db = await openDb();
+      const tx = db.transaction(STORE_WORKSPACE, 'readonly');
+      const req = tx.objectStore(STORE_WORKSPACE).get(WORKSPACE_KEY);
+      idbSnap = await new Promise<PersistedWorkspaceSnapshot | undefined>(
+        (resolve, reject) => {
+          req.onsuccess = () =>
+            resolve(req.result as PersistedWorkspaceSnapshot | undefined);
+          req.onerror = () => reject(req.error);
+        }
+      );
+      db.close();
+    } catch {
+      idbSnap = undefined;
+    }
+
+    const lsSnap = loadWorkspaceSync();
+    const snap =
+      idbSnap && lsSnap
+        ? lsSnap.savedAt > idbSnap.savedAt
+          ? lsSnap
+          : idbSnap
+        : idbSnap ?? lsSnap;
 
     if (!snap || snap.version !== 1) {
       return false;
@@ -232,6 +269,7 @@ export function startAutoSave(onSaveState?: (saving: boolean) => void): () => vo
   });
 
   const handleBeforeUnload = () => {
+    saveWorkspaceSync();
     void persistWorkspaceNow();
   };
   window.addEventListener('beforeunload', handleBeforeUnload);
