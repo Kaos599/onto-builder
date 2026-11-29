@@ -35,7 +35,7 @@ test.describe('Compositions Home, Unified Studio & Batch Output Review', () => {
     await page.click('#home-new-btn');
     await page.getByRole('button', { name: 'Use sample inputs.csv' }).click();
     await expect(page.getByText('5 rows parsed')).toBeVisible();
-    await page.click('#entry-open-flow-link');
+    await page.click('#create-blank-btn');
 
     //Wait: active preset was My Blank Poster, switch to Hero Square in TopBar
     await page.getByLabel('Composition preset').click();
