@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { PresetDoc } from '@/engine/schema';
+import { sharedAssetManager } from '@/engine/assets';
 import { usePresetStore } from '@/store/preset-store';
 import { useEditorStore } from '@/store/editor-store';
 import { useBatchStore } from '@/store/batch-store';
@@ -163,7 +164,7 @@ export const CompositionsHome: React.FC = () => {
     setStudioMode(targetMode);
   };
 
-  const handleCreateBlank = () => {
+  const handleCreateComposition = () => {
     const dims =
       ratioChoice === 'custom'
         ? {
@@ -171,9 +172,20 @@ export const CompositionsHome: React.FC = () => {
             h: parseInt(customH, 10) || 1080,
           }
         : RATIO_DIMS[ratioChoice];
+    const hasCsv =
+      csvImportStatus !== 'idle' &&
+      csvImportStatus !== 'error' &&
+      reviewRows.length > 0;
     const created = createBlankPreset(compName, dims.w, dims.h);
-    toast.success(`Created blank "${created.name}" (${dims.w}×${dims.h})`);
-    setStudioMode('editor');
+    if (hasCsv) {
+      toast.success(
+        `Created "${created.name}" (${dims.w}×${dims.h}) with ${reviewRows.length} CSV rows`
+      );
+      setStudioMode('flow');
+    } else {
+      toast.success(`Created blank "${created.name}" (${dims.w}×${dims.h})`);
+      setStudioMode('editor');
+    }
   };
 
   const evaluateCurrentCsvValidation = React.useCallback(() => {
@@ -229,9 +241,7 @@ export const CompositionsHome: React.FC = () => {
   );
 
   const handleCsvFile = async (file: File) => {
-    if (targetCsvPreset.id !== activePreset.id) {
-      applyPreset(targetCsvPreset.id);
-    }
+    await sharedAssetManager.loadManifest('/sample-pack/manifest.json').catch(() => {});
     const res = await validateAndLoadCsvFile(
       file,
       targetCsvPreset.slots,
@@ -251,9 +261,7 @@ export const CompositionsHome: React.FC = () => {
   };
 
   const handleLoadSample = async () => {
-    if (targetCsvPreset.id !== activePreset.id) {
-      applyPreset(targetCsvPreset.id);
-    }
+    await sharedAssetManager.loadManifest('/sample-pack/manifest.json').catch(() => {});
     await loadSampleCsv(targetCsvPreset.slots, targetCsvPreset);
     evaluateCurrentCsvValidation();
     toast.success('Loaded /sample-pack/inputs.csv');
@@ -526,249 +534,247 @@ export const CompositionsHome: React.FC = () => {
               </button>
             </div>
 
-            {/* Top 2-Column Row: Blank Canvas + Import Batch CSV */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-              {/* Card 1: Blank Composition */}
-              <section className="bg-white border border-[#E3E2DF] rounded-[8px] node-shadow p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Crop className="w-4 h-4 text-[#2563EB]" />
-                    <h2 className="text-[14px] font-semibold text-[#1B1C1A]">
-                      Blank Composition
-                    </h2>
+            {/* Unified New Composition Card */}
+            <section className="bg-white border border-[#E3E2DF] rounded-[8px] node-shadow p-5 flex flex-col gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* Left: Name & Canvas Dimensions */}
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Crop className="w-4 h-4 text-[#2563EB]" />
+                      <h2 className="text-[14px] font-semibold text-[#1B1C1A]">
+                        Canvas Setup
+                      </h2>
+                    </div>
+                    <span className="font-mono text-[11px] text-[#5E5F5C]">
+                      Empty layers
+                    </span>
                   </div>
-                  <span className="font-mono text-[11px] text-[#5E5F5C]">
-                    Empty layers
-                  </span>
-                </div>
 
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-[#5E5F5C]">
-                    Name
-                  </span>
-                  <input
-                    id="new-comp-name"
-                    type="text"
-                    value={compName}
-                    onChange={(e) => setCompName(e.target.value)}
-                    className="h-8 px-2.5 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF] text-[12px] text-[#1B1C1A] focus:outline-none focus:border-[#2563EB]"
-                  />
-                </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] font-medium text-[#5E5F5C]">
+                      Name
+                    </span>
+                    <input
+                      id="new-comp-name"
+                      type="text"
+                      value={compName}
+                      onChange={(e) => setCompName(e.target.value)}
+                      className="h-8 px-2.5 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF] text-[12px] text-[#1B1C1A] focus:outline-none focus:border-[#2563EB]"
+                    />
+                  </label>
 
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-medium text-[#5E5F5C]">
-                    Canvas Dimensions
-                  </span>
-                  <div className="grid grid-cols-4 gap-2">
-                    {(
-                      [
-                        { id: '1:1', label: '1:1', dims: '1080×1080' },
-                        { id: '9:16', label: '9:16', dims: '1080×1920' },
-                        { id: '16:9', label: '16:9', dims: '1600×900' },
-                        { id: 'custom', label: 'Custom', dims: 'W × H' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = ratioChoice === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          data-ratio-opt={opt.id}
-                          onClick={() => setRatioChoice(opt.id)}
-                          className={`p-2 rounded-[6px] border flex flex-col items-center gap-0.5 transition-colors duration-150 ${
-                            active
-                              ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                              : 'border-[#E3E2DF] bg-[#F5F4F0] text-[#1B1C1A] hover:border-[#2563EB]'
-                          }`}
-                        >
-                          <span className="font-mono text-[12px]">
-                            {opt.label}
-                          </span>
-                          <span
-                            className={`font-mono text-[10px] ${
-                              active ? 'text-[#2563EB]' : 'text-[#5E5F5C]'
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-[#5E5F5C]">
+                      Canvas Dimensions
+                    </span>
+                    <div className="grid grid-cols-4 gap-2">
+                      {(
+                        [
+                          { id: '1:1', label: '1:1', dims: '1080×1080' },
+                          { id: '9:16', label: '9:16', dims: '1080×1920' },
+                          { id: '16:9', label: '16:9', dims: '1600×900' },
+                          { id: 'custom', label: 'Custom', dims: 'W × H' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ratioChoice === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-ratio-opt={opt.id}
+                            onClick={() => setRatioChoice(opt.id)}
+                            className={`p-2 rounded-[6px] border flex flex-col items-center gap-0.5 transition-colors duration-150 ${
+                              active
+                                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                                : 'border-[#E3E2DF] bg-[#F5F4F0] text-[#1B1C1A] hover:border-[#2563EB]'
                             }`}
                           >
-                            {opt.dims}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span className="font-mono text-[12px]">
+                              {opt.label}
+                            </span>
+                            <span
+                              className={`font-mono text-[10px] ${
+                                active ? 'text-[#2563EB]' : 'text-[#5E5F5C]'
+                              }`}
+                            >
+                              {opt.dims}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
 
-                {ratioChoice === 'custom' && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex items-center h-8 px-2 gap-2 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF]">
-                      <span className="font-mono text-[11px] text-[#7E7570]">
-                        W
-                      </span>
-                      <input
-                        id="custom-w"
-                        type="number"
-                        min={64}
-                        max={4096}
-                        value={customW}
-                        onChange={(e) => setCustomW(e.target.value)}
-                        className="w-full p-0 border-0 bg-transparent font-mono text-[12px] text-[#1B1C1A] text-right focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center h-8 px-2 gap-2 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF]">
-                      <span className="font-mono text-[11px] text-[#7E7570]">
-                        H
-                      </span>
-                      <input
-                        id="custom-h"
-                        type="number"
-                        min={64}
-                        max={4096}
-                        value={customH}
-                        onChange={(e) => setCustomH(e.target.value)}
-                        className="w-full p-0 border-0 bg-transparent font-mono text-[12px] text-[#1B1C1A] text-right focus:outline-none"
-                      />
-                    </label>
-                  </div>
-                )}
-
-                <div className="mt-auto pt-2">
-                  <button
-                    id="create-blank-btn"
-                    type="button"
-                    onClick={handleCreateBlank}
-                    className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-[6px] bg-[#1C1917] text-white text-[12px] font-medium hover:bg-[#292524] transition-colors duration-150"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Create Blank Canvas</span>
-                  </button>
-                </div>
-              </section>
-
-              {/* Card 2: Import Batch CSV */}
-              <section className="bg-white border border-[#E3E2DF] rounded-[8px] node-shadow p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <FileUp className="w-4 h-4 text-[#2563EB]" />
-                    <h2 className="text-[14px] font-semibold text-[#1B1C1A]">
-                      Import Batch CSV
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleLoadSample()}
-                    className="font-mono text-[11px] text-[#2563EB] hover:underline"
-                  >
-                    Use sample inputs.csv
-                  </button>
-                </div>
-
-                <input
-                  ref={csvInputRef}
-                  type="file"
-                  accept=".csv,text/csv"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleCsvFile(f);
-                    e.target.value = '';
-                  }}
-                />
-
-                <button
-                  id="entry-csv-dropzone"
-                  type="button"
-                  onClick={() => csvInputRef.current?.click()}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDragOver(true);
-                  }}
-                  onDragLeave={() => setIsDragOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDragOver(false);
-                    const f = e.dataTransfer.files?.[0];
-                    if (f) void handleCsvFile(f);
-                  }}
-                  className={`flex-1 min-h-[120px] rounded-[6px] border border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors duration-150 ${
-                    isDragOver
-                      ? 'border-[#2563EB] bg-[#EFF6FF]/60'
-                      : 'border-[#7E7570] bg-[#F5F4F0] hover:border-[#2563EB]'
-                  }`}
-                >
-                  <Table2 className="w-6 h-6 text-[#2563EB]" />
-                  <span className="text-[12px] font-medium text-[#1B1C1A]">
-                    {csvImportStatus !== 'idle' && csvFilename
-                      ? `${csvFilename} loaded (${reviewRows.length} rows)`
-                      : 'Drop a .csv file or click to browse'}
-                  </span>
-                  <span className="text-[12px] text-[#5E5F5C]">
-                    Columns automatically map to image &amp; text input nodes
-                  </span>
-                </button>
-
-                {csvImportStatus !== 'idle' && dataset && dataset.headers.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {dataset.headers.map((h) => {
-                      const isImg =
-                        h.toLowerCase().includes('backdrop') ||
-                        h.toLowerCase().includes('product') ||
-                        h.toLowerCase().includes('bg') ||
-                        h.toLowerCase().includes('img') ||
-                        h.toLowerCase().includes('shot');
-                      return (
-                        <span
-                          key={h}
-                          className={`font-mono text-[11px] px-1.5 py-0.5 rounded-[4px] ${
-                            isImg
-                              ? 'bg-[#EFF6FF] text-[#2563EB]'
-                              : 'bg-[#FFFBEB] text-[#904D00]'
-                          }`}
-                        >
-                          {h}
+                  {ratioChoice === 'custom' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="flex items-center h-8 px-2 gap-2 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF]">
+                        <span className="font-mono text-[11px] text-[#7E7570]">
+                          W
                         </span>
-                      );
-                    })}
-                  </div>
-                )}
+                        <input
+                          id="custom-w"
+                          type="number"
+                          min={64}
+                          max={4096}
+                          value={customW}
+                          onChange={(e) => setCustomW(e.target.value)}
+                          className="w-full p-0 border-0 bg-transparent font-mono text-[12px] text-[#1B1C1A] text-right focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex items-center h-8 px-2 gap-2 rounded-[4px] bg-[#F5F4F0] border border-[#E3E2DF]">
+                        <span className="font-mono text-[11px] text-[#7E7570]">
+                          H
+                        </span>
+                        <input
+                          id="custom-h"
+                          type="number"
+                          min={64}
+                          max={4096}
+                          value={customH}
+                          onChange={(e) => setCustomH(e.target.value)}
+                          className="w-full p-0 border-0 bg-transparent font-mono text-[12px] text-[#1B1C1A] text-right focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
 
-                {csvImportStatus !== 'idle' && (
-                  <div
-                    className={`flex flex-col gap-1 p-2.5 rounded-[6px] border ${
-                      csvImportStatus === 'error'
-                        ? 'bg-[#BA1A1A]/10 border-[#BA1A1A]/30 text-[#BA1A1A]'
-                        : csvImportStatus === 'warning'
-                        ? 'bg-[#FFFBEB] border-[#D97706]/40 text-[#904D00]'
-                        : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
+                {/* Right: Optional Batch CSV */}
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <FileUp className="w-4 h-4 text-[#2563EB]" />
+                      <h2 className="text-[14px] font-semibold text-[#1B1C1A]">
+                        Batch CSV <span className="text-[11px] font-normal text-[#5E5F5C]">(optional)</span>
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadSample()}
+                      className="font-mono text-[11px] text-[#2563EB] hover:underline"
+                    >
+                      Use sample inputs.csv
+                    </button>
+                  </div>
+
+                  <input
+                    ref={csvInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleCsvFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+
+                  <button
+                    id="entry-csv-dropzone"
+                    type="button"
+                    onClick={() => csvInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(true);
+                    }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(false);
+                      const f = e.dataTransfer.files?.[0];
+                      if (f) void handleCsvFile(f);
+                    }}
+                    className={`flex-1 min-h-[120px] rounded-[6px] border border-dashed p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-colors duration-150 ${
+                      isDragOver
+                        ? 'border-[#2563EB] bg-[#EFF6FF]/60'
+                        : 'border-[#7E7570] bg-[#F5F4F0] hover:border-[#2563EB]'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5">
-                      {csvImportStatus === 'error' ? (
-                        <XCircle className="w-4 h-4 shrink-0" />
-                      ) : csvImportStatus === 'warning' ? (
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      )}
-                      <span className="text-[11px] font-medium">
-                        {csvImportMessage}
-                      </span>
-                    </div>
-                    <p className="text-[11px] leading-snug">{csvImportDetail}</p>
-                  </div>
-                )}
-
-                <div className="pt-2">
-                  <button
-                    id="entry-open-flow-link"
-                    type="button"
-                    disabled={csvImportStatus === 'error'}
-                    onClick={() => setStudioMode('flow')}
-                    className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-[6px] bg-white border border-[#E3E2DF] text-[#1B1C1A] text-[12px] font-medium hover:border-[#2563EB] disabled:opacity-50 disabled:pointer-events-none transition-colors duration-150"
-                  >
-                    <span>Open in Composer Flow</span>
+                    <Table2 className="w-6 h-6 text-[#2563EB]" />
+                    <span className="text-[12px] font-medium text-[#1B1C1A]">
+                      {csvImportStatus !== 'idle' && csvFilename
+                        ? `${csvFilename} loaded (${reviewRows.length} rows)`
+                        : 'Drop a .csv file or click to browse'}
+                    </span>
+                    <span className="text-[12px] text-[#5E5F5C]">
+                      Columns automatically map to image &amp; text input nodes
+                    </span>
                   </button>
+
+                  {csvImportStatus !== 'idle' && dataset && dataset.headers.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {dataset.headers.map((h) => {
+                        const isImg =
+                          h.toLowerCase().includes('backdrop') ||
+                          h.toLowerCase().includes('product') ||
+                          h.toLowerCase().includes('bg') ||
+                          h.toLowerCase().includes('img') ||
+                          h.toLowerCase().includes('shot');
+                        return (
+                          <span
+                            key={h}
+                            className={`font-mono text-[11px] px-1.5 py-0.5 rounded-[4px] ${
+                              isImg
+                                ? 'bg-[#EFF6FF] text-[#2563EB]'
+                                : 'bg-[#FFFBEB] text-[#904D00]'
+                            }`}
+                          >
+                            {h}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {csvImportStatus !== 'idle' && (
+                    <div
+                      className={`flex flex-col gap-1 p-2.5 rounded-[6px] border ${
+                        csvImportStatus === 'error'
+                          ? 'bg-[#BA1A1A]/10 border-[#BA1A1A]/30 text-[#BA1A1A]'
+                          : csvImportStatus === 'warning'
+                          ? 'bg-[#FFFBEB] border-[#D97706]/40 text-[#904D00]'
+                          : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {csvImportStatus === 'error' ? (
+                          <XCircle className="w-4 h-4 shrink-0" />
+                        ) : csvImportStatus === 'warning' ? (
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        )}
+                        <span className="text-[11px] font-medium">
+                          {csvImportMessage}
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-snug">{csvImportDetail}</p>
+                    </div>
+                  )}
                 </div>
-              </section>
-            </div>
+              </div>
+
+              {/* Single Unified Primary CTA */}
+              <div className="pt-3 border-t border-[#E3E2DF]">
+                <button
+                  id="create-blank-btn"
+                  type="button"
+                  disabled={csvImportStatus === 'error'}
+                  onClick={handleCreateComposition}
+                  className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-[6px] bg-[#1C1917] text-white text-[12px] font-medium hover:bg-[#292524] disabled:opacity-50 disabled:pointer-events-none transition-colors duration-150"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>
+                    {csvImportStatus !== 'idle' &&
+                    csvImportStatus !== 'error' &&
+                    reviewRows.length > 0
+                      ? `Create & Open with ${reviewRows.length} CSV Rows`
+                      : 'Create Blank Canvas'}
+                  </span>
+                </button>
+              </div>
+            </section>
 
             {/* Saved Layout Presets Section */}
             <section className="flex flex-col gap-3">
