@@ -7,7 +7,13 @@ export function App() {
   return (
     <TooltipProvider>
       <StudioShell />
-      <Toaster position="bottom-right" richColors />
+      <Toaster
+        position="bottom-right"
+        richColors
+        duration={2200}
+        visibleToasts={2}
+        closeButton
+      />
     </TooltipProvider>
   );
 }

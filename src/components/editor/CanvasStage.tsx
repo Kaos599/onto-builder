@@ -4,7 +4,8 @@ import { AlertTriangle } from 'lucide-react';
 import { sharedAssetManager } from '@/engine/assets';
 import { sharedFontRegistry } from '@/engine/fonts';
 import { renderComposition } from '@/engine/renderer';
-import type { LayerTransform } from '@/engine/schema';
+import type { LayerTransform, TextLayerProps } from '@/engine/schema';
+import { TextLayerPropsSchema } from '@/engine/schema';
 import { renderPipelineMachine } from '@/machines/render-pipeline';
 import {
   canvasInteractionMachine,
@@ -19,6 +20,7 @@ import {
 } from '@/store/preset-store';
 import { resolveGraphInputs, useGraphStore } from '@/store/graph-store';
 import { useEditorStore } from '@/store/editor-store';
+import { useBatchStore } from '@/store/batch-store';
 
 interface CanvasStageProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
@@ -376,6 +378,66 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ canvasRef }) => {
   const selectedLayer = preset.layers.find((l) => l.id === selectedLayerId);
   const warnings = renderState.context.diagnostics;
 
+  const [editingLayerId, setEditingLayerId] = React.useState<string | null>(null);
+  const [editingText, setEditingText] = React.useState('');
+  const inlineTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+  React.useEffect(() => {
+    if (editingLayerId && inlineTextareaRef.current) {
+      inlineTextareaRef.current.focus();
+      inlineTextareaRef.current.select();
+    }
+  }, [editingLayerId]);
+
+  // Exit inline editing if layer is deleted or preset changes
+  React.useEffect(() => {
+    if (editingLayerId && !preset.layers.some((l) => l.id === editingLayerId)) {
+      setEditingLayerId(null);
+    }
+  }, [editingLayerId, preset.layers]);
+
+  const applyInlineTextEdit = React.useCallback(
+    (layerId: string, nextVal: string) => {
+      const layer = preset.layers.find((l) => l.id === layerId);
+      if (!layer || layer.type !== 'text') return;
+
+      if (layer.slotId) {
+        const connectedEdge = edges.find(
+          (e) => e.targetHandle === `slot:${layer.slotId}`
+        );
+        const targetNode =
+          (connectedEdge && nodes.find((n) => n.id === connectedEdge.source)) ||
+          nodes.find((n) => n.id === `in-${layer.slotId}`);
+        if (targetNode && targetNode.type === 'textInput') {
+          useGraphStore
+            .getState()
+            .updateInputNodeData(targetNode.id, { value: nextVal });
+        }
+        useBatchStore.getState().syncFromGraphInput(layer.slotId, nextVal, preset);
+      } else {
+        const parsed = TextLayerPropsSchema.safeParse(layer.props);
+        const baseProps: TextLayerProps = parsed.success
+          ? parsed.data
+          : TextLayerPropsSchema.parse({});
+        usePresetStore.getState().updateLayer(layer.id, (prev) => ({
+          ...prev,
+          props: { ...baseProps, staticText: nextVal },
+        }));
+      }
+    },
+    [preset, nodes, edges]
+  );
+
+  const editingLayer = editingLayerId
+    ? preset.layers.find((l) => l.id === editingLayerId && l.type === 'text')
+    : undefined;
+  const editingProps = editingLayer
+    ? (() => {
+        const parsed = TextLayerPropsSchema.safeParse(editingLayer.props);
+        return parsed.success ? parsed.data : TextLayerPropsSchema.parse({});
+      })()
+    : null;
+
   const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
   const ratioDiv = gcd(preset.canvas.width, preset.canvas.height);
 
@@ -404,6 +466,41 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ canvasRef }) => {
         <svg
           viewBox={`0 0 ${preset.canvas.width} ${preset.canvas.height}`}
           className="absolute inset-0 w-full h-full select-none"
+          onDoubleClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const cx = ((e.clientX - rect.left) / rect.width) * preset.canvas.width;
+            const cy = ((e.clientY - rect.top) / rect.height) * preset.canvas.height;
+
+            const hit = [...preset.layers]
+              .reverse()
+              .find(
+                (l) =>
+                  l.visible &&
+                  !l.locked &&
+                  l.type === 'text' &&
+                  cx >= l.transform.x &&
+                  cx <= l.transform.x + l.transform.width &&
+                  cy >= l.transform.y &&
+                  cy <= l.transform.y + l.transform.height
+              );
+
+            if (!hit) return;
+            e.stopPropagation();
+            setSelectedLayerId(hit.id);
+
+            let initialValue = '';
+            if (hit.slotId) {
+              const resolved = resolveGraphInputs(preset.slots, nodes, edges);
+              const entry = resolved[hit.slotId];
+              initialValue = entry?.kind === 'text' ? entry.value : '';
+            } else {
+              const parsed = TextLayerPropsSchema.safeParse(hit.props);
+              initialValue = parsed.success ? parsed.data.staticText : '';
+            }
+
+            setEditingText(initialValue);
+            setEditingLayerId(hit.id);
+          }}
           onPointerDown={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             const cx = ((e.clientX - rect.left) / rect.width) * preset.canvas.width;
@@ -512,6 +609,41 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ canvasRef }) => {
             </g>
           )}
         </svg>
+
+        {editingLayer && editingProps && (
+          <textarea
+            ref={inlineTextareaRef}
+            aria-label={`Edit ${editingLayer.name} text`}
+            value={editingText}
+            onChange={(e) => {
+              const val = e.target.value;
+              setEditingText(val);
+              applyInlineTextEdit(editingLayer.id, val);
+            }}
+            onBlur={() => setEditingLayerId(null)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+                e.preventDefault();
+                setEditingLayerId(null);
+              }
+            }}
+            style={{
+              left: editingLayer.transform.x * displayScale,
+              top: editingLayer.transform.y * displayScale,
+              width: editingLayer.transform.width * displayScale,
+              height: editingLayer.transform.height * displayScale,
+              fontFamily: editingProps.fontFamily,
+              fontSize: Math.max(11, editingProps.fontSize * displayScale),
+              fontWeight: editingProps.fontWeight,
+              lineHeight: editingProps.lineHeight,
+              letterSpacing: `${editingProps.letterSpacing * displayScale}px`,
+              textAlign: editingProps.align,
+              color: editingProps.color,
+            }}
+            className="absolute z-20 resize-none bg-white/90 border-2 border-[#2563EB] rounded-[2px] px-1 py-0.5 outline-none overflow-hidden"
+          />
+        )}
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
